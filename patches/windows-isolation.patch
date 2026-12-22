@@ -1,0 +1,170 @@
+diff --git a/Telegram/SourceFiles/ayu/utils/windows_utils.cpp b/Telegram/SourceFiles/ayu/utils/windows_utils.cpp
+index a3db974..e56de4c 100644
+--- a/Telegram/SourceFiles/ayu/utils/windows_utils.cpp
++++ b/Telegram/SourceFiles/ayu/utils/windows_utils.cpp
+@@ -45,19 +45,6 @@ void processIcon(QString shortcut, QString iconPath) {
+ 	}
+ }
+ 
+-void processLegacy(const QString &iconPath) {
+-	const auto appdata = QDir::fromNativeSeparators(qgetenv("APPDATA"));
+-	auto shortcut = appdata + "/Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar/AyuGram Desktop.lnk";
+-	if (!QFile::exists(shortcut)) {
+-		shortcut = appdata + "/Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar/AyuGram.lnk";
+-	}
+-	if (!QFile::exists(shortcut)) {
+-		return;
+-	}
+-
+-	processIcon(shortcut, iconPath);
+-}
+-
+ void processNewPinned(const QString &iconPath) {
+ 	if (!SUCCEEDED(CoInitialize(0))) {
+ 		return;
+@@ -140,9 +127,8 @@ void processNewShortcuts(const QString &iconPath) {
+ 	}
+ 
+ 	const auto shortcuts = {
+-		path + u"AyuGram Desktop/AyuGram.lnk"_q,
+-		path + u"AyuGram/AyuGram.lnk"_q,
+-		path + u"AyuGram.lnk"_q,
++		path + u"AyuGram ChatProfileGlass/AyuGram ChatProfileGlass.lnk"_q,
++		path + u"AyuGram ChatProfileGlass.lnk"_q,
+ 	};
+ 	for (const auto &shortcut : shortcuts) {
+ 		const auto native = QDir::toNativeSeparators(shortcut).toStdWString();
+@@ -161,7 +147,6 @@ void reloadAppIconFromTaskBar() {
+ 
+ 	processNewPinned(iconPath);
+ 	processNewShortcuts(iconPath);
+-	processLegacy(iconPath);
+ 
+ 	SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+ }
+diff --git a/Telegram/SourceFiles/core/application.cpp b/Telegram/SourceFiles/core/application.cpp
+index 6178f5d..9d706e2 100644
+--- a/Telegram/SourceFiles/core/application.cpp
++++ b/Telegram/SourceFiles/core/application.cpp
+@@ -488,9 +488,11 @@ void Application::run() {
+ }
+ 
+ void Application::autoRegisterUrlScheme() {
++#ifndef Q_OS_WIN
+ 	if (!OptionSkipUrlSchemeRegister.value()) {
+ 		InvokeQueued(this, [] { RegisterUrlScheme(); });
+ 	}
++#endif // Do not change tg:// or tonsite:// handlers on first run or upgrade.
+ }
+ 
+ void Application::showAccount(not_null<Main::Account*> account) {
+diff --git a/Telegram/SourceFiles/core/version.h b/Telegram/SourceFiles/core/version.h
+index 3503dbe..56c20aa 100644
+--- a/Telegram/SourceFiles/core/version.h
++++ b/Telegram/SourceFiles/core/version.h
+@@ -18,10 +18,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #endif // TDESKTOP_ALLOW_CLOSED_ALPHA
+ 
+ // used in Updater.cpp and Setup.iss for Windows
++#ifdef _WIN32
++// Private side-by-side distribution. Neither fallback profile path nor
++// optional Startup / SendTo shortcuts may refer to a stock installation.
++constexpr auto AppId = "{773B276C-B875-4BE7-A248-AA229AFC517A}"_cs;
++constexpr auto AppNameOld = "AyuGram ChatProfileGlass Legacy"_cs;
++constexpr auto AppName = "AyuGram ChatProfileGlass"_cs;
++constexpr auto AppFile = "AyuGram ChatProfileGlass"_cs;
++#else
+ constexpr auto AppId = "{53F49750-6209-4FBF-9CA8-7A333C87D666}"_cs;
+ constexpr auto AppNameOld = "AyuGram for Windows"_cs;
+ constexpr auto AppName = "AyuGram Desktop"_cs;
+ constexpr auto AppFile = "AyuGram"_cs;
++#endif
+ constexpr auto AppVersion = 7002009;
+ constexpr auto AppVersionStr = "7.2.9";
+ constexpr auto AppBetaVersion = false;
+diff --git a/Telegram/SourceFiles/platform/win/specific_win.cpp b/Telegram/SourceFiles/platform/win/specific_win.cpp
+index 50808c4..3231ab0 100644
+--- a/Telegram/SourceFiles/platform/win/specific_win.cpp
++++ b/Telegram/SourceFiles/platform/win/specific_win.cpp
+@@ -328,10 +328,10 @@ void psDoFixPrevious() {
+ 		HRESULT userDesktopRes = SHGetFolderPath(0, CSIDL_DESKTOPDIRECTORY, 0, SHGFP_TYPE_CURRENT, userDesktopFolder);
+ 		HRESULT commonDesktopRes = SHGetFolderPath(0, CSIDL_COMMON_DESKTOPDIRECTORY, 0, SHGFP_TYPE_CURRENT, commonDesktopFolder);
+ 		if (SUCCEEDED(userDesktopRes)) {
+-			userDesktopLnk = QString::fromWCharArray(userDesktopFolder) + "\\AyuGram.lnk";
++			userDesktopLnk = QString::fromWCharArray(userDesktopFolder) + "\\AyuGram ChatProfileGlass.lnk";
+ 		}
+ 		if (SUCCEEDED(commonDesktopRes)) {
+-			commonDesktopLnk = QString::fromWCharArray(commonDesktopFolder) + "\\AyuGram.lnk";
++			commonDesktopLnk = QString::fromWCharArray(commonDesktopFolder) + "\\AyuGram ChatProfileGlass.lnk";
+ 		}
+ 		QFile userDesktopFile(userDesktopLnk), commonDesktopFile(commonDesktopLnk);
+ 		if (QFile::exists(userDesktopLnk) && QFile::exists(commonDesktopLnk) && userDesktopLnk != commonDesktopLnk) {
+diff --git a/Telegram/SourceFiles/platform/win/windows_app_user_model_id.cpp b/Telegram/SourceFiles/platform/win/windows_app_user_model_id.cpp
+index 59b1f01..bb6a3ea 100644
+--- a/Telegram/SourceFiles/platform/win/windows_app_user_model_id.cpp
++++ b/Telegram/SourceFiles/platform/win/windows_app_user_model_id.cpp
+@@ -28,7 +28,7 @@ const PROPERTYKEY pkey_AppUserModel_ToastActivator = { { 0x9F4C2855, 0x9F79, 0x4
+ #ifdef OS_WIN_STORE
+ const WCHAR AppUserModelIdBase[] = L"AyuGram.AyuGramDesktop.Store";
+ #else // OS_WIN_STORE
+-const WCHAR AppUserModelIdBase[] = L"AyuGram.AyuGramDesktop";
++const WCHAR AppUserModelIdBase[] = L"AyuGram.ChatProfileGlass.Desktop";
+ #endif // OS_WIN_STORE
+ 
+ } // namespace
+@@ -213,7 +213,7 @@ void CleanupShortcut() {
+ 		return;
+ 	}
+ 
+-	QString path = systemShortcutPath() + u"AyuGram.lnk"_q;
++	QString path = systemShortcutPath() + u"AyuGram ChatProfileGlass.lnk"_q;
+ 	std::wstring p = QDir::toNativeSeparators(path).toStdWString();
+ 
+ 	DWORD attributes = GetFileAttributes(p.c_str());
+@@ -345,10 +345,9 @@ bool checkInstalled(QString path = {}) {
+ 		}
+ 	}
+ 
+-	const auto installed = u"AyuGram Desktop/AyuGram.lnk"_q;
+-	const auto old = u"AyuGram for Windows/AyuGram.lnk"_q;
+-	return validateShortcutAt(path + installed)
+-		|| validateShortcutAt(path + old);
++	// Only inspect this build's own Start-menu shortcut, including when
++	// computing its AppUserModelID or validating the toast activator.
++	return validateShortcutAt(path + u"AyuGram ChatProfileGlass/AyuGram ChatProfileGlass.lnk"_q);
+ }
+ 
+ bool ValidateShortcut() {
+@@ -358,7 +357,7 @@ bool ValidateShortcut() {
+ 	}
+ 
+ 	if (cAlphaVersion()) {
+-		path += u"AyuGramAlpha.lnk"_q;
++		path += u"AyuGram ChatProfileGlass Alpha.lnk"_q;
+ 		if (validateShortcutAt(path)) {
+ 			return true;
+ 		}
+@@ -367,7 +366,7 @@ bool ValidateShortcut() {
+ 			return true;
+ 		}
+ 
+-		path += u"AyuGram.lnk"_q;
++		path += u"AyuGram ChatProfileGlass.lnk"_q;
+ 		if (validateShortcutAt(path)) {
+ 			return true;
+ 		}
+diff --git a/Telegram/SourceFiles/platform/win/windows_toast_activator.h b/Telegram/SourceFiles/platform/win/windows_toast_activator.h
+index 0c85942..3153ffb 100644
+--- a/Telegram/SourceFiles/platform/win/windows_toast_activator.h
++++ b/Telegram/SourceFiles/platform/win/windows_toast_activator.h
+@@ -12,8 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ 
+ #include "base/platform/win/wrl/wrl_implements_h.h"
+ 
+-// {F11932D3-6110-4BBC-9B02-B2EC07A1BD19}
+-class DECLSPEC_UUID("F11932D3-6110-4BBC-9B02-B2EC07A1BD19") ToastActivator
++// {FCA7263D-25B5-4157-9DD3-311EE324EE65}
++class DECLSPEC_UUID("FCA7263D-25B5-4157-9DD3-311EE324EE65") ToastActivator
+ 	: public ::Microsoft::WRL::RuntimeClass<
+ 		::Microsoft::WRL::RuntimeClassFlags<::Microsoft::WRL::ClassicCom>,
+ 		INotificationActivationCallback,

@@ -1,0 +1,9 @@
+{
+  "tag": "v7.2.9",
+  "commit": "d4b7546e77f93ac4c9bb53a3fcf7e9ffbbecf1b5",
+  "qt": "6.11.2",
+  "patches": {
+    "AyuGram-7.2.9-ChatProfileGlass.patch": "49ba3bb767a6a9dc8835cb5c6f4369bbb6569e7e7bdaf4b4bb97290a809be580",
+    "windows-isolation.patch": "66de42b4ae103312b31797f3401366236e53fbb10cce4cf8d578cdd212f60a18"
+  }
+}

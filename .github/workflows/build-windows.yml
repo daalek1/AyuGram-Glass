@@ -1,0 +1,143 @@
+name: Build patched AyuGram
+'on':
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build-windows.yml']
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'verify = source/Qt tests only; installer = native Windows build'
+        required: true
+        type: choice
+        options: [verify, installer]
+        default: verify
+      cache_dependencies:
+        description: 'Opt in to Actions dependency storage (skip if larger than 8 GiB)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ayuglass-${{ github.ref }}-${{ inputs.target }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 30
+    steps:
+      - name: Install public Qt test toolchain
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends git ca-certificates python3 cmake ninja-build g++ qt6-base-dev
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify the two pinned patches and run Qt tests (not a Windows binary)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python3 scripts/verify-qt.py
+  windows:
+    # Only an owner-marked push to main changing THIS workflow may stand in for manual dispatch.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.target == 'installer')
+      || (github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && github.actor == github.repository_owner
+      && startsWith(github.event.head_commit.message, '[build-installer] '))
+    needs: verify
+    runs-on: ${{ vars.AYUGLASS_RUNNER || 'windows-2025-vs2026' }}
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Require owner-supplied app credentials before doing expensive work
+        env:
+          ARCHIVE_PASS: ${{ secrets.ARTIFACT_PASSWORD }}
+          APP_ID: ${{ secrets.TELEGRAM_API_ID }}
+          APP_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          if ($env:ARCHIVE_PASS -notmatch '^[ -~]{20,128}$') { throw 'Set ARTIFACT_PASSWORD before building: a strong random password of 20–128 ASCII characters.' }
+          if ($env:APP_ID -notmatch '^[1-9][0-9]{0,9}$' -or $env:APP_HASH -notmatch '^[a-fA-F0-9]{32}$' -or $env:APP_ID -in @('2040','17349')) {
+            throw 'Add your own TELEGRAM_API_ID and TELEGRAM_API_HASH in Actions secrets. No release was built.'
+          }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.10'
+          architecture: x64
+      - name: Choose an owned, short build path on the largest local fixed drive
+        env:
+          CUSTOM_ROOT: ${{ vars.AYUGLASS_BUILD_ROOT }}
+        run: |
+          $root = $env:CUSTOM_ROOT
+          if (-not $root) {
+            $disk = [IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and $_.DriveType -eq 'Fixed' } | Sort-Object AvailableFreeSpace -Descending | Select-Object -First 1
+            $root = Join-Path $disk.RootDirectory.FullName 'AyuGlassBuild'
+          }
+          python scripts/build.py init --root "$root"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $free = ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($root))).AvailableFreeSpace/1GB
+          Write-Host ('Build volume: {0:N1} GiB free.' -f $free)
+          "AYUGLASS_BUILD_ROOT=$root" >> $env:GITHUB_ENV
+          $letter = [IO.Path]::GetPathRoot($root).Substring(0,1).ToUpper()
+          # Upstream cache keys contain absolute paths; only share identical default roots.
+          "CACHE_LOCATION=$letter" >> $env:GITHUB_ENV
+      - name: Restore dependency checkpoint (never app objects or credentials)
+        if: inputs.cache_dependencies && vars.AYUGLASS_BUILD_ROOT == ''
+        id: libs
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          key: ayuglass-v1-${{ runner.arch }}-${{ env.CACHE_LOCATION }}-qt6.11.2-msvc14.44-sdk26100-${{ hashFiles('build-lock.json') }}
+          path: |
+            ${{ env.AYUGLASS_BUILD_ROOT }}\Libraries
+            ${{ env.AYUGLASS_BUILD_ROOT }}\ThirdParty
+            ${{ env.AYUGLASS_BUILD_ROOT }}\.deps-qt6-ready
+      - name: Refuse unsafe low-space builds before provisioning components
+        run: |
+          $root = $env:AYUGLASS_BUILD_ROOT
+          $free = ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($root))).AvailableFreeSpace/1GB
+          $min = if ((Test-Path "$root/.deps-qt6-ready") -and (Test-Path "$root/Libraries/win64/Qt-6.11.2/lib/cmake/Qt6/Qt6Config.cmake")) {18} else {75}
+          if ($free -lt $min) { throw "Only $([math]::Floor($free)) GiB available; this build needs a $min GiB safety margin. Use a larger persistent Windows disk. No cleanup was attempted." }
+      - name: Prepare required Visual Studio components on disposable runner
+        if: runner.environment == 'github-hosted'
+        run: ./scripts/host-tools.ps1
+      - name: Build native Qt 6.11.2 and dependencies, or reuse pinned local stages
+        run: python scripts/build.py prepare
+      - name: Decide whether a completed public dependency cache fits
+        if: inputs.cache_dependencies && vars.AYUGLASS_BUILD_ROOT == '' && steps.libs.outputs.cache-hit != 'true'
+        id: capacity
+        run: |
+          $size = (Get-ChildItem "$env:AYUGLASS_BUILD_ROOT/Libraries","$env:AYUGLASS_BUILD_ROOT/ThirdParty" -File -Recurse -Force -ErrorAction Stop | Measure-Object Length -Sum).Sum
+          "save=$(if ($size -le 8GB) {'yes'} else {'no'})" >> $env:GITHUB_OUTPUT
+          Write-Host ('Dependency checkpoint: {0:N1} GiB; no app objects will be cached.' -f ($size/1GB))
+      - name: Save dependencies immediately, before compiling the application
+        if: steps.capacity.outputs.save == 'yes'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          key: ayuglass-v1-${{ runner.arch }}-${{ env.CACHE_LOCATION }}-qt6.11.2-msvc14.44-sdk26100-${{ hashFiles('build-lock.json') }}
+          path: |
+            ${{ env.AYUGLASS_BUILD_ROOT }}\Libraries
+            ${{ env.AYUGLASS_BUILD_ROOT }}\ThirdParty
+            ${{ env.AYUGLASS_BUILD_ROOT }}\.deps-qt6-ready
+      - name: Compile real x64 release and package the isolated application
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: python scripts/build.py release --jobs 3 --output dist
+      - name: Smoke-test real setup and profile preservation on disposable runner only
+        if: runner.environment == 'github-hosted'
+        run: ./scripts/smoke-install.ps1
+      - name: Protect application credentials in the public artifact
+        env:
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+        run: python scripts/protect-artifact.py dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: AyuGram-ChatProfileGlass-Win64
+          retention-days: 7
+          if-no-files-found: error
+          path: dist/AyuGram-ChatProfileGlass-7.2.9-windows-x64.7z
