@@ -55,8 +55,8 @@ jobs:
       - name: Require owner-supplied app credentials before doing expensive work
         env:
           ARCHIVE_PASS: ${{ secrets.ARTIFACT_PASSWORD }}
-          APP_ID: ${{ secrets.TELEGRAM_API_ID }}
-          APP_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          APP_ID: ${{ secrets.TELEGRAM_API_ID || secrets.API_ID }}
+          APP_HASH: ${{ secrets.TELEGRAM_API_HASH || secrets.API_HASH }}
         run: |
           if ($env:ARCHIVE_PASS -notmatch '^[ -~]{20,128}$') { throw 'Set ARTIFACT_PASSWORD before building: a strong random password of 20–128 ASCII characters.' }
           if ($env:APP_ID -notmatch '^[1-9][0-9]{0,9}$' -or $env:APP_HASH -notmatch '^[a-fA-F0-9]{32}$' -or $env:APP_ID -in @('2040','17349')) {
@@ -125,8 +125,8 @@ jobs:
             ${{ env.AYUGLASS_BUILD_ROOT }}\.deps-qt6-ready
       - name: Compile real x64 release and package the isolated application
         env:
-          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
-          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID || secrets.API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH || secrets.API_HASH }}
         run: python scripts/build.py release --jobs 3 --output dist
       - name: Smoke-test real setup and profile preservation on disposable runner only
         if: runner.environment == 'github-hosted'
