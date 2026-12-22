@@ -105,7 +105,7 @@ jobs:
       - name: Prepare required Visual Studio components on disposable runner
         if: runner.environment == 'github-hosted'
         run: ./scripts/host-tools.ps1
-      - name: Build native Qt 6.11.2 and dependencies using MSYS2 UCRT64 host utilities
+      - name: Build native Qt 6.11.2 and dependencies with verified jom extraction
         run: python scripts/build.py prepare
       - name: Decide whether a completed public dependency cache fits
         if: inputs.cache_dependencies && vars.AYUGLASS_BUILD_ROOT == '' && steps.libs.outputs.cache-hit != 'true'

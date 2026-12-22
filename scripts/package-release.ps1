@@ -14,7 +14,7 @@ $mainName = 'AyuGram-7.2.9-ChatProfileGlass.patch'
 $mainSha = '49ba3bb767a6a9dc8835cb5c6f4369bbb6569e7e7bdaf4b4bb97290a809be580'
 $isolationSha = '66de42b4ae103312b31797f3401366236e53fbb10cce4cf8d578cdd212f60a18'
 $hostToolsName = 'windows-msys2-ucrt64.patch'
-$hostToolsSha = 'b5735cd896635d744d0f09ad95804335f9fa23fd126ee51b537fe488fb1f7ee7'
+$hostToolsSha = '3db6fe05902320a5a27973d1e722dc124446cc00c489ee486edd8a8fae49487c'
 $outName = 'AyuGram-ChatProfileGlass-7.2.9-x64-Setup.exe'
 $kit = Split-Path -Parent $PSScriptRoot
 function Leaf([string]$p) {
