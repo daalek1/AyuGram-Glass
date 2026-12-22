@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Verify the two pinned patches and run Qt tests (not a Windows binary)
+      - name: Verify all three pinned patches and run Qt tests (not a Windows binary)
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
@@ -105,7 +105,7 @@ jobs:
       - name: Prepare required Visual Studio components on disposable runner
         if: runner.environment == 'github-hosted'
         run: ./scripts/host-tools.ps1
-      - name: Build native Qt 6.11.2 and dependencies, or reuse pinned local stages
+      - name: Build native Qt 6.11.2 and dependencies using MSYS2 UCRT64 host utilities
         run: python scripts/build.py prepare
       - name: Decide whether a completed public dependency cache fits
         if: inputs.cache_dependencies && vars.AYUGLASS_BUILD_ROOT == '' && steps.libs.outputs.cache-hit != 'true'

@@ -49,6 +49,7 @@ Source: "LICENSE"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "LEGAL"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "AyuGram-7.2.9-ChatProfileGlass.patch"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "windows-isolation.patch"; DestDir: "{app}\source"; Flags: ignoreversion
+Source: "windows-msys2-ucrt64.patch"; DestDir: "{app}\source"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\{#Product}\{#Product}"; Filename: "{app}\{#ProductExe}"; Parameters: "-noupdate -workdir ""{#Profile}"""; WorkingDir: "{#Profile}"; AppUserModelID: "AyuGram.ChatProfileGlass.Desktop"

@@ -20,6 +20,7 @@ TAG = 'v7.2.9'
 MAIN_SHA = '49ba3bb767a6a9dc8835cb5c6f4369bbb6569e7e7bdaf4b4bb97290a809be580'
 PATCH = 'AyuGram-7.2.9-ChatProfileGlass.patch'
 ISO = 'windows-isolation.patch'
+HOST = 'windows-msys2-ucrt64.patch'
 SDK = '10.0.26100.0'
 QT = '6.11.2'
 OWNER = 'AyuGlass-Windows-build-v1'
@@ -49,9 +50,9 @@ def digest(p):
 def patches():
     doc=json.loads((KIT/'build-lock.json').read_text('utf-8'))
     require(doc['tag']==TAG and doc['commit']==COMMIT and doc['qt']==QT,'Unexpected lockfile version.')
-    require(doc['patches'][PATCH]==MAIN_SHA and set(doc['patches'])=={PATCH,ISO},'Unexpected patch chain.')
+    require(doc['patches'][PATCH]==MAIN_SHA and set(doc['patches'])=={PATCH,ISO,HOST},'Unexpected patch chain.')
     result=[]
-    for name in (PATCH,ISO):
+    for name in (PATCH,ISO,HOST):
         p=KIT/'patches'/name
         require(digest(p)==doc['patches'][name], 'Patch hash mismatch: '+name)
         result.append(p)

@@ -13,6 +13,8 @@ $base = 'd4b7546e77f93ac4c9bb53a3fcf7e9ffbbecf1b5'
 $mainName = 'AyuGram-7.2.9-ChatProfileGlass.patch'
 $mainSha = '49ba3bb767a6a9dc8835cb5c6f4369bbb6569e7e7bdaf4b4bb97290a809be580'
 $isolationSha = '66de42b4ae103312b31797f3401366236e53fbb10cce4cf8d578cdd212f60a18'
+$hostToolsName = 'windows-msys2-ucrt64.patch'
+$hostToolsSha = 'b5735cd896635d744d0f09ad95804335f9fa23fd126ee51b537fe488fb1f7ee7'
 $outName = 'AyuGram-ChatProfileGlass-7.2.9-x64-Setup.exe'
 $kit = Split-Path -Parent $PSScriptRoot
 function Leaf([string]$p) {
@@ -36,6 +38,7 @@ $cache = Leaf $CMakeCache
 $repo = (Get-Item -LiteralPath $RepositoryRoot).FullName
 $patchMain = Leaf (Join-Path $kit "patches/$mainName")
 $patchIso = Leaf (Join-Path $kit 'patches/windows-isolation.patch')
+$patchHost = Leaf (Join-Path $kit "patches/$hostToolsName")
 $inspector = Leaf (Join-Path $PSScriptRoot 'verify-payload.py')
 $python = (Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $payload = Inspect $exe
@@ -51,12 +54,12 @@ foreach ($line in [IO.File]::ReadLines($cache)) {
 }
 Remove-Variable line -ErrorAction SilentlyContinue
 if (-not $updateDisabled) { throw 'Refusing a build with the stock auto-updater enabled.' }
-if ((Hash $patchMain) -ne $mainSha -or (Hash $patchIso) -ne $isolationSha) { throw 'Unexpected patch bytes. Re-download the matching source/build kit.' }
+if ((Hash $patchMain) -ne $mainSha -or (Hash $patchIso) -ne $isolationSha -or (Hash $patchHost) -ne $hostToolsSha) { throw 'Unexpected patch bytes. Re-download the matching source/build kit.' }
 $commit = & git -C $repo rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or $commit -ne $base) { throw 'Source is not at pinned AyuGram tag v7.2.9.' }
-foreach ($patch in @($patchMain, $patchIso)) {
+foreach ($patch in @($patchMain, $patchIso, $patchHost)) {
     & git -C $repo apply --reverse --check $patch
-    if ($LASTEXITCODE -ne 0) { throw 'Compiled checkout does not show both pinned patches applied.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Compiled checkout does not show all three pinned patches applied.' }
 }
 $icon = Leaf (Join-Path $repo 'Telegram/Resources/art/ayu/default/app_icon.ico')
 if ((Hash $icon) -ne '19fc2fcfe1dd2af95c726b2d7195635b1d857ee2b77e3393210c8b2e2328b8f7') { throw 'Unexpected installer icon.' }
@@ -83,6 +86,7 @@ try {
     if ((Hash $app) -ne $payload.sha256) { throw 'Input changed during staging.' }
     [IO.File]::Copy($patchMain, (Join-Path $stage $mainName))
     [IO.File]::Copy($patchIso, (Join-Path $stage 'windows-isolation.patch'))
+    [IO.File]::Copy($patchHost, (Join-Path $stage $hostToolsName))
     [IO.File]::Copy($icon, (Join-Path $stage 'app.ico'))
     [IO.File]::Copy($license, (Join-Path $stage 'LICENSE'))
     [IO.File]::Copy($legal, (Join-Path $stage 'LEGAL'))
@@ -92,7 +96,7 @@ try {
         product = 'AyuGram ChatProfileGlass'; version = '7.2.9'; architecture = 'x64'
         identifier = '773B276C-B875-4BE7-A248-AA229AFC517A'; source = 'https://github.com/AyuGram/AyuGramDesktop'
         tag = 'v7.2.9'; commit = $base
-        patches = [ordered]@{visual = $mainSha; windowsIsolation = $isolationSha}
+        patches = [ordered]@{visual = $mainSha; windowsIsolation = $isolationSha; windowsBuildTools = $hostToolsSha}
         application = [ordered]@{name = 'ChatProfileGlass.exe'; bytes = $payload.bytes; sha256 = $payload.sha256}
         updaterEnabled = $false; selfContainedInstaller = $true; signing = 'not signed by this packaging script'
     }
